@@ -1,0 +1,101 @@
+services:
+  mqtt:
+    image: eclipse-mosquitto:2
+    container_name: tbp2-mqtt
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1884:8883"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config:ro
+      - ./mosquitto/certs:/mosquitto/certs:ro
+      - ./mosquitto/data:/mosquitto/data
+      - ./mosquitto/log:/mosquitto/log
+    mem_limit: 128m
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  sensor:
+    build: ./logger
+    container_name: tbp2-sensor
+    restart: unless-stopped
+    depends_on:
+      - mqtt
+    environment:
+      MQTT_PASSWORD: "${MQTT_PASSWORD}"
+    volumes:
+      - ./mosquitto/certs/ca.crt:/certs/ca.crt:ro
+    command: ["python", "sensor_simulator.py", "--nodes", "50", "--duration", "60", "--interval", "2"]
+    mem_limit: 128m
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    build: ./app
+    container_name: tbp2-api
+    restart: unless-stopped
+    environment:
+      TANI_DB: /data/tani.db
+      TANI_HOST: 0.0.0.0
+      TANI_PORT: "5000"
+      TANI_DELAY_MS: "10"
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:5001:5000"
+    mem_limit: 128m
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  mqtt-bridge:
+    build: ./app
+    container_name: tbp2-mqtt-bridge
+    restart: unless-stopped
+    depends_on:
+      - mqtt
+    environment:
+      MQTT_PASSWORD: "${MQTT_PASSWORD}"
+    volumes:
+      - ./data:/data
+      - ./mosquitto/certs/ca.crt:/certs/ca.crt:ro
+    command: ["python", "mqtt_bridge.py"]
+    mem_limit: 128m
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  dashboard:
+    build: ./dashboard
+    container_name: tbp2-dashboard
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8081:80"
+    mem_limit: 64m
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

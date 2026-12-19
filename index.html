@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard Smart Farming</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f3f6f1; color: #1f2937; }
+  header { background: #2f5d1e; color: #fff; padding: 16px 24px; }
+  header small { opacity: .8; }
+  main { max-width: 1000px; margin: 20px auto; padding: 0 16px; }
+  .kartu { background: #fff; border-radius: 10px; padding: 16px 20px; margin-bottom: 16px;
+           box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  h2 { font-size: 1.05rem; margin-top: 0; color: #2f5d1e; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; }
+  th { background: #eef4ea; }
+  .kering { color: #b45309; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+  .akt { border: 1px solid #dbe5d5; border-radius: 8px; padding: 10px; }
+  .akt b { display: block; margin-bottom: 6px; }
+  button { font: inherit; padding: 5px 10px; margin: 2px; border: 0; border-radius: 6px; cursor: pointer;
+           background: #2f5d1e; color: #fff; }
+  button.alt { background: #6b7280; }
+  pre { background: #f3f4f6; padding: 10px; border-radius: 6px; overflow-x: auto; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Dashboard Gateway Smart Farming</strong><br>
+  <small>Praktikum Sistem Operasi Kelas C — semua data fiktif · diperbarui otomatis tiap 5 detik</small>
+</header>
+<main>
+  <div class="kartu"><h2>Status gateway</h2><pre id="status">memuat…</pre></div>
+  <div class="kartu">
+    <h2>Pembacaan terakhir node sensor</h2>
+    <table>
+      <thead><tr><th>Node</th><th>Zona</th><th>Waktu</th><th>Suhu (°C)</th><th>Udara (%)</th>
+             <th>Tanah (%)</th><th>Cahaya (lux)</th><th>Baterai</th></tr></thead>
+      <tbody id="node"></tbody>
+    </table>
+  </div>
+  <div class="kartu">
+    <h2>Aktuator irigasi</h2>
+    <div class="grid" id="akt"></div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+async function j(url, opt) { return (await fetch(url, opt)).json(); }
+async function muat() {
+  try { $('status').textContent = JSON.stringify(await j('/api/status'), null, 2); }
+  catch (e) { $('status').textContent = 'Gateway tidak dapat dihubungi: ' + e; }
+  try {
+    const nodes = await j('/api/node');
+    $('node').innerHTML = '';
+    for (const n of nodes) {
+      const t = n.terakhir || {};
+      const tr = document.createElement('tr');
+      [n.id_node, n.zona, (t.waktu || '-').replace('T', ' '), t.suhu, t.kelembapan_udara,
+       t.kelembapan_tanah, t.cahaya, n.baterai + '%'].forEach((v, i) => {
+        const td = document.createElement('td'); td.textContent = v ?? '-';
+        if (i === 5 && n.perlu_siram) { td.className = 'kering'; td.textContent += ' (kering)'; }
+        tr.appendChild(td);
+      });
+      $('node').appendChild(tr);
+    }
+    const akt = await j('/api/aktuator');
+    $('akt').innerHTML = '';
+    for (const a of akt) {
+      const box = document.createElement('div'); box.className = 'akt';
+      const b = document.createElement('b'); b.textContent = a.id_aktuator + ': ' + a.status; box.appendChild(b);
+      const aksi = a.jenis === 'pompa' ? ['nyala', 'mati'] : ['buka', 'tutup'];
+      aksi.forEach((x, i) => {
+        const btn = document.createElement('button'); btn.textContent = x; if (i) btn.className = 'alt';
+        btn.onclick = async () => {
+          await j('/api/aktuator', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                     body: JSON.stringify({ id: a.id_aktuator, aksi: x }) });
+          muat();
+        };
+        box.appendChild(btn);
+      });
+      $('akt').appendChild(box);
+    }
+  } catch (e) { $('node').innerHTML = '<tr><td colspan="8">Gagal memuat data</td></tr>'; }
+}
+muat(); setInterval(muat, 5000);
+</script>
+</body>
+</html>
